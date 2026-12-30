@@ -1,0 +1,812 @@
+<Window x:Class="TailscaleRouteManager.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:core="clr-namespace:TailscaleRouteManager.Core"
+        Title="Tailscale 子网路由管理器"
+        Height="920" Width="1260" MinHeight="740" MinWidth="1080"
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource AppBackgroundBrush}"
+        FontFamily="Microsoft YaHei UI, Segoe UI"
+        TextOptions.TextFormattingMode="Display"
+        UseLayoutRounding="True"
+        KeyDown="Window_KeyDown">
+
+    <Window.Resources>
+        <core:InverseBoolToVisibilityConverter x:Key="InverseBoolToVis" />
+        <core:ZeroToVisibilityConverter x:Key="ZeroToVis" />
+        <core:BoolToVisibilityConverter x:Key="BoolToVis" />
+
+        <!-- 状态圆点 -->
+        <Style x:Key="StateDot" TargetType="Ellipse">
+            <Setter Property="Width" Value="9" />
+            <Setter Property="Height" Value="9" />
+            <Setter Property="Fill" Value="{DynamicResource TextMutedBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="0,0,8,0" />
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- ===== 顶部标题栏 ===== -->
+        <Border Grid.Row="0" Background="{DynamicResource HeaderBrush}" Padding="22,14">
+            <Grid>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Tailscale 子网路由管理器"
+                               FontSize="19" FontWeight="SemiBold" Foreground="White" />
+                    <TextBlock Text="管理本机子网路由广播 · Windows IP 转发开关与状态"
+                               FontSize="11.5" Foreground="{DynamicResource HeaderSubBrush}" Margin="0,4,0,0" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Border CornerRadius="10" Padding="10,4" Margin="0,0,14,0">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="#3A2A12" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ElevationKind}" Value="ok">
+                                        <Setter Property="Background" Value="#123D26" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <TextBlock Text="{Binding ElevationText}" FontSize="11">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="#F5D9A8" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding ElevationKind}" Value="ok">
+                                            <Setter Property="Foreground" Value="#9BE3B8" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Border>
+
+                    <TextBlock Text="{Binding LastRefreshText, StringFormat=上次刷新 {0}}"
+                               FontSize="11.5" Foreground="{DynamicResource HeaderSubBrush}"
+                               VerticalAlignment="Center" Margin="0,0,14,0" />
+
+                    <Button Content="{Binding TailscaleActionText}" Style="{StaticResource PrimaryButton}"
+                            Command="{Binding TailscaleActionCommand}" Margin="0,0,10,0"
+                            IsEnabled="{Binding IsTailscaleActionEnabled}"
+                            Visibility="{Binding IsTailscaleActionVisible, Converter={StaticResource BoolToVis}}"
+                            ToolTip="{Binding TailscaleActionHint}" />
+
+                    <Button x:Name="ThemeButton" Content="界面主题" Style="{StaticResource SecondaryButton}"
+                            Command="{Binding OpenThemePopupCommand}" Margin="0,0,10,0" />
+
+                    <Button Content="刷新状态" Style="{StaticResource SecondaryButton}"
+                            Command="{Binding RefreshCommand}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ===== 界面主题选择（窗口内浮层，便于点击外部关闭） ===== -->
+        <Grid Grid.Row="0" Grid.RowSpan="6" Panel.ZIndex="200"
+              Visibility="{Binding IsThemePopupOpen, Converter={StaticResource BoolToVis}}">
+            <Border Background="#20000000" MouseDown="ThemeOverlay_MouseDown" />
+
+            <Border Width="288" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,72,26,0"
+                    Background="{DynamicResource CardBrush}" CornerRadius="10" BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1" Padding="14">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="20" ShadowDepth="3" Opacity="0.18" Color="#334155" />
+                </Border.Effect>
+                <StackPanel>
+                    <TextBlock Text="界面主题" Style="{StaticResource SectionTitle}" />
+                    <TextBlock Text="{Binding ThemeSummaryText}" Style="{StaticResource HintText}" Margin="0,3,0,0" />
+
+                    <!-- 主色调（整套配色：底色 / 卡片 / 文字 / 控件 / 状态色） -->
+                    <TextBlock Text="主色调" Style="{StaticResource LabelText}" Margin="0,12,0,0" FontWeight="SemiBold" />
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="{Binding SystemModeText}" Style="{StaticResource SecondaryButton}"
+                                FontSize="11.5" Padding="6,6" Margin="0,0,4,0" HorizontalContentAlignment="Center"
+                                Command="{Binding ApplyModeCommand}" CommandParameter="system" ToolTip="跟随 Windows 的应用主题（浅色/深色）" />
+                        <Button Grid.Column="1" Content="{Binding LightModeText}" Style="{StaticResource SecondaryButton}"
+                                FontSize="11.5" Padding="6,6" Margin="2,0,2,0" HorizontalContentAlignment="Center"
+                                Command="{Binding ApplyModeCommand}" CommandParameter="light" ToolTip="浅色主色调" />
+                        <Button Grid.Column="2" Content="{Binding DarkModeText}" Style="{StaticResource SecondaryButton}"
+                                FontSize="11.5" Padding="6,6" Margin="4,0,0,0" HorizontalContentAlignment="Center"
+                                Command="{Binding ApplyModeCommand}" CommandParameter="dark" ToolTip="深色主色调" />
+                    </Grid>
+                    <TextBlock Text="{Binding ModeSummaryText}" Style="{StaticResource HintText}" Margin="0,5,0,0" />
+
+                    <!-- 强调色 -->
+                    <TextBlock Text="强调色" Style="{StaticResource LabelText}" Margin="0,12,0,0" FontWeight="SemiBold" />
+                    <ItemsControl ItemsSource="{Binding ThemeSwatches}" Margin="0,6,0,0">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Width="28" Height="28" Margin="0,0,6,6" Cursor="Hand"
+                                        ToolTip="{Binding Name}"
+                                        Command="{Binding DataContext.ApplyThemeCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                        CommandParameter="{Binding Hex}">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Ring" CornerRadius="14" BorderThickness="2"
+                                                    BorderBrush="Transparent">
+                                                <Border Margin="3" CornerRadius="10" Background="{Binding Brush}" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                    <Setter TargetName="Ring" Property="BorderBrush"
+                                                            Value="{DynamicResource TextPrimaryBrush}" />
+                                                </DataTrigger>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Ring" Property="BorderBrush"
+                                                            Value="{DynamicResource TextMutedBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <TextBlock Text="主色调默认跟随 Windows 应用主题，强调色默认跟随系统强调色；两者的选择都会记在本机配置里。"
+                               Style="{StaticResource HintText}" Margin="0,4,0,0" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+
+        <!-- ===== 状态卡片 ===== -->
+        <Grid Grid.Row="1" Margin="20,16,20,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,12,0" MinHeight="92">
+                <StackPanel>
+                    <TextBlock Text="TAILSCALE 服务" Style="{StaticResource HintText}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <Ellipse>
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse" BasedOn="{StaticResource StateDot}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding StateKind}" Value="ok">
+                                            <Setter Property="Fill" Value="{DynamicResource SuccessBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding StateKind}" Value="warn">
+                                            <Setter Property="Fill" Value="{DynamicResource WarnBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding StateKind}" Value="bad">
+                                            <Setter Property="Fill" Value="{DynamicResource DangerBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock Text="{Binding StateText}" Style="{StaticResource ValueText}" FontSize="17" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding StateHint}" Style="{StaticResource HintText}" Margin="0,4,0,0" MaxHeight="30" />
+                    <TextBlock Text="{Binding ActionFeedback}" Margin="0,5,0,0" FontSize="11.5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource WarnBrush}"
+                               Visibility="{Binding HasActionFeedback, Converter={StaticResource BoolToVis}}" />
+                    <Button Content="打开登录页" Style="{StaticResource LinkButton}" HorizontalAlignment="Left"
+                            Margin="0,6,0,0" Command="{Binding OpenLoginUrlCommand}"
+                            ToolTip="{Binding LoginUrl}"
+                            Visibility="{Binding HasLoginUrl, Converter={StaticResource BoolToVis}}" />
+                    <WrapPanel Margin="0,6,0,0">
+                        <Button Content="重启服务" Style="{StaticResource LinkButton}"
+                                Command="{Binding RestartServiceCommand}"
+                                ToolTip="重启 Windows 服务 Tailscale（tailscaled），把卡住的后端拉回可用状态"
+                                Visibility="{Binding TailscaleMissing, Converter={StaticResource InverseBoolToVis}}" />
+                        <Button Content="显示托盘图标" Style="{StaticResource LinkButton}" Margin="12,0,0,0"
+                                Command="{Binding ShowTrayCommand}"
+                                ToolTip="拉起 tailscale-ipn.exe，任务栏右下角出现 Tailscale 图标"
+                                Visibility="{Binding IsTrayHintVisible, Converter={StaticResource BoolToVis}}" />
+                    </WrapPanel>
+                    <Button Content="下载安装包" Style="{StaticResource LinkButton}" HorizontalAlignment="Left"
+                            Margin="0,6,0,0" Command="{Binding OpenDownloadCommand}"
+                            Visibility="{Binding TailscaleMissing, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="1" Style="{StaticResource Card}" Margin="0,0,12,0" MinHeight="92">
+                <StackPanel>
+                    <TextBlock Text="本机节点" Style="{StaticResource HintText}" />
+                    <TextBlock Text="{Binding NodeName}" Style="{StaticResource ValueText}" FontSize="17"
+                               Margin="0,6,0,0" TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding NodeIpText}" Style="{StaticResource HintText}" Margin="0,4,0,0"
+                               FontFamily="Cascadia Mono, Consolas" MaxHeight="30" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource Card}" Margin="0,0,12,0" MinHeight="92">
+                <StackPanel>
+                    <TextBlock Text="系统 IP 转发" Style="{StaticResource HintText}" />
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <Ellipse>
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse" BasedOn="{StaticResource StateDot}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SystemForwardingKind}" Value="ok">
+                                            <Setter Property="Fill" Value="{DynamicResource SuccessBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding SystemForwardingKind}" Value="bad">
+                                            <Setter Property="Fill" Value="{DynamicResource DangerBrush}" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding SystemForwardingKind}" Value="warn">
+                                            <Setter Property="Fill" Value="{DynamicResource WarnBrush}" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock Text="{Binding SystemForwardingText}" Style="{StaticResource ValueText}" FontSize="17" />
+                    </StackPanel>
+                    <TextBlock Text="{Binding SystemForwardingHint}" Style="{StaticResource HintText}" Margin="0,4,0,0" MaxHeight="30" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Column="3" Style="{StaticResource Card}" MinHeight="92">
+                <StackPanel>
+                    <TextBlock Text="子网路由（已批准 / 广播中）" Style="{StaticResource HintText}" />
+                    <TextBlock Text="{Binding RouteSummaryText}" Style="{StaticResource ValueText}" FontSize="17"
+                               Margin="0,6,0,0" />
+                    <TextBlock Text="在 Tailscale 后台批准后才会真正生效" Style="{StaticResource HintText}" Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding ConflictSummary}" Margin="0,4,0,0" FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource DangerBrush}"
+                               Visibility="{Binding HasConflicts, Converter={StaticResource BoolToVis}}" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ===== 权限提示条 ===== -->
+        <Border Grid.Row="2" Margin="20,12,20,0" CornerRadius="8" Background="{DynamicResource NoticeBackgroundBrush}"
+                BorderBrush="{DynamicResource NoticeBorderBrush}" BorderThickness="1" Padding="14,9"
+                Visibility="{Binding IsElevated, Converter={StaticResource InverseBoolToVis}}">
+            <Grid>
+                <TextBlock VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource NoticeTextBrush}"
+                           Text="当前为普通权限：写入 IP 转发、修改网卡转发、应用子网路由广播都会被系统拒绝。" />
+                <Button Content="以管理员身份重启" HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Style="{StaticResource SecondaryButton}" Command="{Binding RestartElevatedCommand}" />
+            </Grid>
+        </Border>
+
+        <!-- ===== 主体 ===== -->
+        <Grid Grid.Row="3" Margin="20,14,20,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="5*" />
+                <ColumnDefinition Width="4*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 子网路由 -->
+            <Border Grid.Column="0" Style="{StaticResource Card}" Margin="0,0,14,0">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0">
+                        <StackPanel>
+                            <TextBlock Text="子网路由广播" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Style="{StaticResource HintText}" Margin="0,4,0,0"
+                                       Text="本机出口网段，用 CIDR 表示；广播后远端设备可访问这些网段。" />
+                        </StackPanel>
+                        <Button Content="后台审批页" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                Style="{StaticResource LinkButton}" Command="{Binding OpenAdminConsoleCommand}" />
+                    </Grid>
+
+                    <Grid Grid.Row="1" Margin="0,12,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0" Style="{StaticResource InputBox}"
+                                 Text="{Binding NewRouteText, UpdateSourceTrigger=PropertyChanged}"
+                                 KeyDown="RouteInput_KeyDown" ToolTip="例如 192.168.3.0/24" />
+                        <Button Grid.Column="1" Content="添加" Margin="10,0,0,0"
+                                Style="{StaticResource PrimaryButton}" Command="{Binding AddRouteCommand}" />
+                        <Button Grid.Column="2" Content="探测直连网段" Margin="8,0,0,0"
+                                Style="{StaticResource SecondaryButton}" Command="{Binding DetectSubnetsCommand}"
+                                ToolTip="列出本机网卡直连网段，勾选后再加入广播列表，也可单项移除" />
+                    </Grid>
+
+                    <!-- 探测结果：可单独勾选加入广播列表，也可单项移除 -->
+                    <Border Grid.Row="2" Margin="0,10,0,0" CornerRadius="8" Padding="12,8"
+                            Background="{DynamicResource NoticeBackgroundBrush}"
+                            BorderBrush="{DynamicResource NoticeBorderBrush}" BorderThickness="1"
+                            Visibility="{Binding HasDetectedSubnets, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="{Binding DetectedTitle}" FontSize="11.5"
+                                           FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource NoticeTextBrush}" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding DetectedSelectionText}" FontSize="11"
+                                               Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
+                                               Margin="0,0,12,0" />
+                                    <Button Content="全选" Style="{StaticResource LinkButton}"
+                                            Command="{Binding SelectAllDetectedCommand}" />
+                                    <Button Content="添加选中项" Style="{StaticResource LinkButton}" Margin="12,0,0,0"
+                                            Command="{Binding AddSelectedDetectedCommand}"
+                                            ToolTip="把勾选的网段加入左侧广播列表（之后还要点“应用广播”）" />
+                                    <Button Content="清空" Style="{StaticResource LinkButton}" Margin="12,0,0,0"
+                                            Command="{Binding ClearDetectedCommand}"
+                                            ToolTip="丢弃全部探测结果，不影响广播列表" />
+                                </StackPanel>
+                            </Grid>
+
+                            <ScrollViewer MaxHeight="116" VerticalScrollBarVisibility="Auto" Margin="0,6,0,0">
+                                <ItemsControl ItemsSource="{Binding DetectedSubnets}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,3">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <CheckBox Grid.Column="0" Style="{StaticResource CheckBoxStyle}"
+                                                          IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                          VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding Cidr}" FontSize="12.5"
+                                                                   FontFamily="Cascadia Mono, Consolas"
+                                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                        <TextBlock Text="{Binding HintText}" Margin="10,0,0,0" FontSize="11"
+                                                                   VerticalAlignment="Center"
+                                                                   Foreground="{DynamicResource TextMutedBrush}" />
+                                                    </StackPanel>
+                                                </CheckBox>
+
+                                                <Button Grid.Column="1" Content="移除" Style="{StaticResource SmallButton}"
+                                                        VerticalAlignment="Center"
+                                                        Command="{Binding DataContext.RemoveDetectedCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                        CommandParameter="{Binding}"
+                                                        ToolTip="只从探测结果里去掉这一条，不影响广播列表" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid Grid.Row="3" Margin="0,12,0,0">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Routes}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource RowBrush}"
+                                                BorderBrush="{DynamicResource RowBorderBrush}"
+                                                BorderThickness="1" CornerRadius="8" Padding="12,8"
+                                                Margin="0,0,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Cidr}" FontSize="13.5" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                                               FontFamily="Cascadia Mono, Consolas" />
+                                                    <TextBlock Text="{Binding HintText}" Style="{StaticResource HintText}"
+                                                               Margin="0,3,0,0" />
+                                                    <TextBlock Text="{Binding ConflictText}" Margin="0,3,0,0"
+                                                               FontSize="11" TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource DangerBrush}"
+                                                               Visibility="{Binding HasConflict, Converter={StaticResource BoolToVis}}" />
+                                                </StackPanel>
+
+                                                <Border Grid.Column="1" CornerRadius="9" Padding="9,3"
+                                                        VerticalAlignment="Center" Margin="0,0,10,0">
+                                                    <Border.Style>
+                                                        <Style TargetType="Border">
+                                                            <Setter Property="Background" Value="{DynamicResource BadgeOkBackgroundBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding StatusKind}" Value="wait">
+                                                                    <Setter Property="Background" Value="{DynamicResource BadgeWaitBackgroundBrush}" />
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding StatusKind}" Value="off">
+                                                                    <Setter Property="Background" Value="{DynamicResource BadgeOffBackgroundBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Border.Style>
+                                                    <TextBlock Text="{Binding StatusText}" FontSize="11" FontWeight="SemiBold">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Foreground" Value="{DynamicResource BadgeOkTextBrush}" />
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding StatusKind}" Value="wait">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource BadgeWaitTextBrush}" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding StatusKind}" Value="off">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource BadgeOffTextBrush}" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </Border>
+
+                                                <Button Grid.Column="2" Content="移除" VerticalAlignment="Center"
+                                                        Style="{StaticResource SmallButton}"
+                                                        Command="{Binding DataContext.RemoveRouteCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                        CommandParameter="{Binding}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+
+                        <TextBlock Text="还没有子网路由：输入网段点“添加”，或点“探测直连网段”识别本机网段后勾选加入。"
+                                   Style="{StaticResource HintText}" VerticalAlignment="Top" Margin="2,6,0,0"
+                                   Visibility="{Binding Routes.Count, Converter={StaticResource ZeroToVis}}" />
+                    </Grid>
+
+                    <Grid Grid.Row="4" Margin="0,12,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0" Orientation="Horizontal">
+                            <ToggleButton Style="{StaticResource SwitchToggle}"
+                                          IsChecked="{Binding AcceptRoutes, Mode=OneWay}"
+                                          Command="{Binding ToggleAcceptRoutesCommand}"
+                                          CommandParameter="{Binding IsChecked, RelativeSource={RelativeSource Self}}" />
+                            <TextBlock Text="接受其他节点路由（--accept-routes）" VerticalAlignment="Center"
+                                       Margin="10,0,0,0" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" />
+                        </StackPanel>
+
+                        <TextBlock Grid.Row="1" Text="{Binding PendingRemovalText}" Margin="0,10,0,0"
+                                   FontSize="11" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource DangerBrush}"
+                                   Visibility="{Binding HasPendingRemoval, Converter={StaticResource BoolToVis}}" />
+
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                            <Button Content="一键配置为子网路由器" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding OneKeyConfigureCommand}" Margin="0,0,8,0" />
+                            <Button Content="停止广播" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding StopAdvertisingCommand}" Margin="0,0,8,0" />
+                            <Button Content="应用广播" Style="{StaticResource PrimaryButton}"
+                                    Command="{Binding ApplyRoutesCommand}" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+
+            <!-- IP 转发 -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" Style="{StaticResource Card}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock Text="系统 IP 转发" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="{Binding SystemForwardingHint}" Style="{StaticResource HintText}"
+                                           Margin="0,4,0,0" />
+                            </StackPanel>
+                            <ToggleButton HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          Style="{StaticResource SwitchToggle}"
+                                          IsChecked="{Binding SystemForwarding, Mode=OneWay}"
+                                          Command="{Binding ToggleSystemForwardingCommand}"
+                                          CommandParameter="{Binding IsChecked, RelativeSource={RelativeSource Self}}" />
+                        </Grid>
+
+                        <Grid Margin="0,14,0,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SystemForwardingText}" FontSize="13" FontWeight="SemiBold">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding SystemForwardingKind}" Value="ok">
+                                                    <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding SystemForwardingKind}" Value="warn">
+                                                    <Setter Property="Foreground" Value="{DynamicResource WarnBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="· IPEnableRouter" FontSize="11.5" Margin="6,0,0,0"
+                                           Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                            </StackPanel>
+                            <Button Content="立即生效" HorizontalAlignment="Right" Style="{StaticResource SmallButton}"
+                                    Command="{Binding ApplyForwardingNowCommand}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Row="1" Style="{StaticResource Card}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <StackPanel Grid.Row="0">
+                            <TextBlock Text="网卡接口转发" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Style="{StaticResource HintText}" Margin="0,4,0,0"
+                                       Text="接口级转发（Set-NetIPInterface）立即生效；作为子网路由器时，入口与出口网卡都需开启。" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,10,0,0">
+                            <Button Content="全部开启" Style="{StaticResource SmallButton}"
+                                    Command="{Binding EnableAllInterfacesCommand}" Margin="0,0,8,0" />
+                            <Button Content="全部关闭" Style="{StaticResource SmallButton}"
+                                    Command="{Binding DisableAllInterfacesCommand}" />
+                        </StackPanel>
+
+                        <ScrollViewer Grid.Row="2" Margin="0,12,0,0" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl ItemsSource="{Binding Interfaces}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource RowBrush}"
+                                                BorderBrush="{DynamicResource RowBorderBrush}"
+                                                BorderThickness="1" CornerRadius="8" Padding="10,7"
+                                                Margin="0,0,0,6">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Alias}" FontSize="12.5" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                                        <TextBlock Text="{Binding KindText}" Style="{StaticResource HintText}"
+                                                                   FontSize="11" />
+                                                        <TextBlock Text="  ·  " Style="{StaticResource HintText}" FontSize="11" />
+                                                        <TextBlock Text="{Binding AddressText}" Style="{StaticResource HintText}"
+                                                                   FontSize="11" FontFamily="Cascadia Mono, Consolas" />
+                                                    </StackPanel>
+                                                </StackPanel>
+
+                                                <TextBlock Grid.Column="1" Text="{Binding ForwardingText}" FontSize="11"
+                                                           VerticalAlignment="Center" Margin="0,0,10,0">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsForwarding}" Value="True">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+
+                                                <ToggleButton Grid.Column="2" VerticalAlignment="Center"
+                                                              Style="{StaticResource SwitchToggle}"
+                                                              IsChecked="{Binding IsForwarding, Mode=OneWay}"
+                                                              Command="{Binding DataContext.SetInterfaceForwardingCommand, RelativeSource={RelativeSource AncestorType={x:Type Window}}}"
+                                                              CommandParameter="{Binding}" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- ===== 日志 ===== -->
+        <Border Grid.Row="4" Style="{StaticResource Card}" Margin="20,14,20,0" Padding="14,12">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="运行日志" Style="{StaticResource SectionTitle}" VerticalAlignment="Center" />
+                        <Button Content="官方子网路由文档" Style="{StaticResource LinkButton}" Margin="14,2,0,0"
+                                Command="{Binding OpenDocsCommand}" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <TextBlock Text="诊断目标 IP" VerticalAlignment="Center" Margin="0,0,8,0"
+                                   Style="{StaticResource LabelText}" />
+                        <TextBox Style="{StaticResource InputBox}" Width="140" Text="{Binding DiagTarget, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="输入后点击诊断，查看实际走的网卡与 Ping 结果" />
+                        <Button Content="路径诊断" Margin="8,0,0,0" Style="{StaticResource SecondaryButton}"
+                                Command="{Binding DiagnoseCommand}" />
+                        <Button Content="清空" Margin="8,0,0,0" Style="{StaticResource SmallButton}"
+                                Command="{Binding ClearLogCommand}" />
+                    </StackPanel>
+                </Grid>
+
+                <TextBox Grid.Row="1" Style="{StaticResource LogBox}" Height="136" Margin="0,10,0,0"
+                         Text="{Binding LogText, Mode=OneWay}" />
+            </Grid>
+        </Border>
+
+        <!-- ===== 状态栏 ===== -->
+        <Border Grid.Row="5" Background="{DynamicResource StatusBarBrush}" Padding="20,6,40,6">
+            <Grid>
+                <TextBlock Text="{Binding StatusBarText}" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding AutoRefreshText}" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}"
+                               VerticalAlignment="Center" Margin="0,0,14,0" />
+                    <TextBlock Text="{Binding VersionText, StringFormat=Tailscale {0}}" FontSize="11.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,14,0"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding AppVersionText, StringFormat=子网路由管理器 v{0}}" FontSize="11.5"
+                               Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"
+                               Margin="0,0,12,0" />
+                    <Button Content="关于" Style="{StaticResource LinkButton}" VerticalAlignment="Center"
+                            Command="{Binding ShowAboutCommand}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ===== 未安装 Tailscale 提示（模态浮层） ===== -->
+        <Grid Grid.Row="0" Grid.RowSpan="6" Panel.ZIndex="300"
+              Visibility="{Binding IsMissingDialogOpen, Converter={StaticResource BoolToVis}}">
+            <Border Background="#66000000" MouseDown="MissingOverlay_MouseDown" />
+
+            <Border Width="560" Background="{DynamicResource CardBrush}" CornerRadius="12" BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1" Padding="24"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="28" ShadowDepth="5" Opacity="0.22" Color="#0F172A" />
+                </Border.Effect>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="30" Height="30" CornerRadius="15" Background="{DynamicResource NoticeBackgroundBrush}" VerticalAlignment="Top">
+                            <TextBlock Text="!" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource WarnBrush}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="未检测到 Tailscale" FontSize="16.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="10,4,0,0" />
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding MissingDialogMessage}" TextWrapping="Wrap" FontSize="12.5"
+                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,14,0,0" LineHeight="21" />
+
+                    <Border Background="{DynamicResource RowBrush}" CornerRadius="8" Padding="12,10" Margin="0,14,0,0"
+                            BorderBrush="{DynamicResource RowBorderBrush}" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="官方下载页（含 Windows 安装包）" Style="{StaticResource HintText}" />
+                            <TextBlock Text="{Binding DownloadUrlText}" FontFamily="Cascadia Mono, Consolas"
+                                       FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,4,0,0" />
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="装好后无需重启本程序，点「重新检测」即可继续；本程序仍可先用来查看与设置 IP 转发。"
+                               Style="{StaticResource HintText}" Margin="0,12,0,0" />
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                        <Button Content="稍后再说" Style="{StaticResource SecondaryButton}"
+                                Command="{Binding CloseMissingDialogCommand}" Margin="0,0,10,0" />
+                        <Button Content="重新检测" Style="{StaticResource SecondaryButton}"
+                                Command="{Binding RecheckTailscaleCommand}" Margin="0,0,10,0" />
+                        <Button Content="打开下载页" Style="{StaticResource PrimaryButton}"
+                                Command="{Binding OpenDownloadCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ===== 关于（模态浮层） ===== -->
+        <Grid Grid.Row="0" Grid.RowSpan="6" Panel.ZIndex="320"
+              Visibility="{Binding IsAboutOpen, Converter={StaticResource BoolToVis}}">
+            <Border Background="#66000000" MouseDown="AboutOverlay_MouseDown" />
+
+            <Border Width="520" Background="{DynamicResource CardBrush}" CornerRadius="12" BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1" Padding="24"
+                    HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border.Effect>
+                    <DropShadowEffect BlurRadius="28" ShadowDepth="5" Opacity="0.22" Color="#0F172A" />
+                </Border.Effect>
+                <StackPanel>
+                    <TextBlock Text="{Binding AppNameText}" FontSize="17" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="{Binding AppTaglineText}" Style="{StaticResource HintText}" Margin="0,4,0,0" />
+
+                    <Border Background="{DynamicResource RowBrush}" CornerRadius="8" Padding="14,12" Margin="0,16,0,0"
+                            BorderBrush="{DynamicResource RowBorderBrush}" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="86" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="版本" Style="{StaticResource LabelText}" Margin="0,0,0,8" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding AppVersionText}" Style="{StaticResource LabelText}"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8" />
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Text="运行环境" Style="{StaticResource LabelText}" Margin="0,0,0,8" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding AboutRuntimeText}" Style="{StaticResource LabelText}"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8" TextWrapping="Wrap" />
+
+                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Tailscale CLI" Style="{StaticResource LabelText}" Margin="0,0,0,8" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding AboutTailscaleText}" Style="{StaticResource LabelText}"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8" TextWrapping="Wrap"
+                                       FontFamily="Cascadia Mono, Consolas" FontSize="11.5" />
+
+                            <TextBlock Grid.Row="3" Grid.Column="0" Text="界面主题" Style="{StaticResource LabelText}" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding AboutThemeText}" Style="{StaticResource LabelText}"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" />
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Text="{Binding AboutConfigPathText, StringFormat=配置：{0}}" Style="{StaticResource HintText}"
+                               Margin="0,8,0,0" FontSize="11" />
+
+                    <TextBlock Text="功能：广播与管理 Tailscale 子网路由、控制系统 IP 转发（IPEnableRouter）与各网卡接口转发、路径诊断、自动刷新（每 10 秒）、界面深浅主色调与强调色切换。"
+                               Style="{StaticResource HintText}" Margin="0,14,0,0" />
+                    <TextBlock Text="子网路由是否生效由 Tailscale 后台 Machines 页面的批准状态决定；本程序不做审批，也不修改 Tailscale 账号设置。"
+                               Style="{StaticResource HintText}" Margin="0,6,0,0" />
+
+                    <TextBlock Text="{Binding CopyrightText}" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,14,0,0" />
+                    <TextBlock Text="WPF / .NET Framework 4.8 实现，仅依赖系统自带框架，不联网、不上传数据。"
+                               Style="{StaticResource HintText}" Margin="0,4,0,0" />
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                        <Button Content="管理后台" Style="{StaticResource LinkButton}" VerticalAlignment="Center"
+                                Command="{Binding OpenAdminConsoleCommand}" Margin="0,0,14,0" />
+                        <Button Content="官方文档" Style="{StaticResource LinkButton}" VerticalAlignment="Center"
+                                Command="{Binding OpenDocsCommand}" Margin="0,0,14,0" />
+                        <Button Content="下载页" Style="{StaticResource LinkButton}" VerticalAlignment="Center"
+                                Command="{Binding OpenDownloadCommand}" Margin="0,0,18,0" />
+                        <Button Content="关闭" Style="{StaticResource SecondaryButton}"
+                                Command="{Binding CloseAboutCommand}" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>
+

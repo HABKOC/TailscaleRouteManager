@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <LangVersion>latest</LangVersion>
+    <Nullable>annotations</Nullable>
+    <AssemblyName>TailscaleRouteManager</AssemblyName>
+    <RootNamespace>TailscaleRouteManager</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+    <AssemblyTitle>Tailscale 子网路由管理器</AssemblyTitle>
+    <Product>Tailscale 子网路由管理器</Product>
+    <Company>HABKOC</Company>
+    <Version>1.4.5</Version>
+    <FileVersion>1.4.5.0</FileVersion>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+</Project>
+
+
+
+

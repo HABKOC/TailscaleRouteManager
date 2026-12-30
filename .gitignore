@@ -1,0 +1,11 @@
+# 构建产物
+bin/
+obj/
+.vs/
+
+# 本地日志（自检 / 动作诊断输出）
+*.log
+
+# 系统文件
+Thumbs.db
+desktop.ini
