@@ -45,17 +45,24 @@ public static class TailscaleCli
 {
     private static string _exePath;
     private static bool _located;
+    private static string _exeSource;
 
     public static string ExePath
     {
         get
         {
-            if (!_located)
-            {
-                _exePath = Locate();
-                _located = true;
-            }
+            LocateOnce();
             return _exePath;
+        }
+    }
+
+    /// <summary>tailscale.exe 的来源：手动指定 / 注册表与服务 / 默认安装目录 / PATH / 未找到。</summary>
+    public static string ExeSource
+    {
+        get
+        {
+            LocateOnce();
+            return _exeSource;
         }
     }
 
@@ -63,29 +70,132 @@ public static class TailscaleCli
     {
         _located = false;
         _exePath = null;
+        _exeSource = null;
     }
 
-    private static string Locate()
+    private static void LocateOnce()
     {
-        var candidates = new[]
-        {
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe"),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Tailscale", "tailscale.exe"),
-            @"C:\Program Files\Tailscale\tailscale.exe",
-        };
+        if (_located) return;
+        Locate(out _exePath, out _exeSource);
+        _located = true;
+    }
 
-        foreach (var candidate in candidates)
+    /// <summary>手动指定路径的保存位置（%APPDATA%\TailscaleRouteManager\tailscale-path.txt）。</summary>
+    public static string CustomPathFilePath
+    {
+        get
         {
-            if (File.Exists(candidate)) return candidate;
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "TailscaleRouteManager", "tailscale-path.txt");
+        }
+    }
+
+    /// <summary>用户在界面上手动指定的 tailscale.exe（未指定或文件已不存在时返回 null）。</summary>
+    public static string CustomExePath
+    {
+        get
+        {
+            try
+            {
+                var file = CustomPathFilePath;
+                if (!File.Exists(file)) return null;
+                var text = File.ReadAllText(file).Trim().Trim('"');
+                if (text.Length == 0) return null;
+                return File.Exists(text) ? text : null;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+    }
+
+    /// <summary>保存手动指定的 tailscale.exe 路径；传 null / 空字符串表示清除。成功返回 true。</summary>
+    public static bool SetCustomExePath(string path, out string error)
+    {
+        error = null;
+        try
+        {
+            var file = CustomPathFilePath;
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                if (File.Exists(file)) File.Delete(file);
+                Invalidate();
+                return true;
+            }
+
+            var full = Path.GetFullPath(path.Trim().Trim('"'));
+            if (!File.Exists(full))
+            {
+                error = "文件不存在：" + full;
+                return false;
+            }
+            if (!string.Equals(Path.GetFileName(full), "tailscale.exe", StringComparison.OrdinalIgnoreCase))
+            {
+                error = "请选择 tailscale.exe，当前选的是 " + Path.GetFileName(full);
+                return false;
+            }
+
+            var dir = Path.GetDirectoryName(file);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.WriteAllText(file, full);
+            Invalidate();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    private static void Locate(out string path, out string source)
+    {
+        // 1. 界面上手动指定过的路径优先（自定义安装目录最稳的兜底）
+        var custom = CustomExePath;
+        if (custom != null)
+        {
+            path = custom;
+            source = "手动指定";
+            return;
         }
 
-        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
-        foreach (var dir in path.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+        // 2. 注册表 / 服务里的安装位置：装到任何盘符、任何目录都能找到
+        foreach (var probe in RegistryCandidates())
+        {
+            if (!string.IsNullOrEmpty(probe) && File.Exists(probe))
+            {
+                path = probe;
+                source = "注册表与服务安装信息";
+                return;
+            }
+        }
+
+        // 3. 默认安装目录
+        foreach (var candidate in DefaultCandidates())
+        {
+            if (File.Exists(candidate))
+            {
+                path = candidate;
+                source = "默认安装目录";
+                return;
+            }
+        }
+
+        // 4. PATH 里找
+        var envPath = Environment.GetEnvironmentVariable("PATH") ?? "";
+        foreach (var dir in envPath.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
         {
             try
             {
                 var p = Path.Combine(dir.Trim().Trim('"'), "tailscale.exe");
-                if (File.Exists(p)) return p;
+                if (File.Exists(p))
+                {
+                    path = p;
+                    source = "PATH";
+                    return;
+                }
             }
             catch
             {
@@ -93,7 +203,142 @@ public static class TailscaleCli
             }
         }
 
+        path = null;
+        source = "未找到";
+    }
+
+    private static IEnumerable<string> DefaultCandidates()
+    {
+        return new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Tailscale", "tailscale.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Tailscale", "tailscale.exe"),
+            @"C:\Program Files\Tailscale\tailscale.exe",
+        };
+    }
+
+    /// <summary>按 服务 ImagePath → App Paths → 卸载项(InstallLocation/DisplayIcon) 的顺序收集候选路径。</summary>
+    internal static List<string> RegistryCandidates()
+    {
+        var list = new List<string>();
+        AddCandidate(list, ReadServiceImagePath());
+        AddCandidate(list, ReadAppPath(Microsoft.Win32.Registry.LocalMachine));
+        AddCandidate(list, ReadAppPath(Microsoft.Win32.Registry.CurrentUser));
+        AddUninstallCandidates(list, Microsoft.Win32.Registry.LocalMachine,
+            @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+        AddUninstallCandidates(list, Microsoft.Win32.Registry.LocalMachine,
+            @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall");
+        AddUninstallCandidates(list, Microsoft.Win32.Registry.CurrentUser,
+            @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall");
+        return list;
+    }
+
+    private static void AddCandidate(List<string> list, string rawValue)
+    {
+        var exe = ToExePath(rawValue);
+        if (exe == null) return;
+        if (list.Exists(p => string.Equals(p, exe, StringComparison.OrdinalIgnoreCase))) return;
+        list.Add(exe);
+    }
+
+    /// <summary>把注册表里的值（目录、tailscaled.exe、带图标的 DisplayIcon）统一换算成 tailscale.exe 路径。</summary>
+    internal static string ToExePath(string rawValue)
+    {
+        if (string.IsNullOrWhiteSpace(rawValue)) return null;
+
+        var text = rawValue.Trim().Trim('"');
+        // DisplayIcon 常见形态："C:\...\tailscale.exe,0" 或 "C:\...\tailscale.ico,0"
+        var comma = text.LastIndexOf(',');
+        if (comma > 2 && text.Substring(comma + 1).Trim().Trim('"').Length <= 3)
+            text = text.Substring(0, comma).Trim().Trim('"');
+        // ImagePath 可能带参数："C:\...\tailscaled.exe" --state=...
+        var space = text.IndexOf("\" ", StringComparison.Ordinal);
+        if (space > 1) text = text.Substring(0, space).Trim('"');
+        text = Environment.ExpandEnvironmentVariables(text).Trim().Trim('"');
+        if (text.Length < 4) return null;
+
+        try
+        {
+            if (Directory.Exists(text))
+                return Path.Combine(text, "tailscale.exe");
+
+            if (text.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            {
+                var name = Path.GetFileName(text);
+                if (string.Equals(name, "tailscale.exe", StringComparison.OrdinalIgnoreCase)) return text;
+                var dir = Path.GetDirectoryName(text);
+                return string.IsNullOrEmpty(dir) ? null : Path.Combine(dir, "tailscale.exe");
+            }
+        }
+        catch
+        {
+            // 非法路径字符等，直接放弃该候选
+        }
         return null;
+    }
+
+    private static string ReadServiceImagePath()
+    {
+        try
+        {
+            using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Tailscale"))
+            {
+                return key == null ? null : key.GetValue("ImagePath") as string;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static string ReadAppPath(Microsoft.Win32.RegistryKey root)
+    {
+        try
+        {
+            using (var key = root.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\tailscale.exe"))
+            {
+                return key == null ? null : key.GetValue(null) as string;
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void AddUninstallCandidates(List<string> list, Microsoft.Win32.RegistryKey root, string subKeyPath)
+    {
+        try
+        {
+            using (var rootKey = root.OpenSubKey(subKeyPath))
+            {
+                if (rootKey == null) return;
+                foreach (var name in rootKey.GetSubKeyNames())
+                {
+                    try
+                    {
+                        using (var item = rootKey.OpenSubKey(name))
+                        {
+                            if (item == null) continue;
+                            var displayName = (item.GetValue("DisplayName") as string) ?? "";
+                            if (displayName.IndexOf("tailscale", StringComparison.OrdinalIgnoreCase) < 0) continue;
+
+                            AddCandidate(list, item.GetValue("InstallLocation") as string);
+                            AddCandidate(list, item.GetValue("DisplayIcon") as string);
+                        }
+                    }
+                    catch
+                    {
+                        // 单个子键读不到就跳过
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // 整个卸载分支读不到就跳过
+        }
     }
 
     private static Task<ProcResult> RunAsync(params string[] args)

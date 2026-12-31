@@ -323,6 +323,121 @@ public static class SelfTest
             failed++;
         }
 
+        // 8.1 自定义安装路径：注册表/服务里的路径换算 + 手动指定路径往返
+        Line("");
+        Line("-- 9. 自定义安装目录识别 --");
+        string originalCustom = null;
+        var customFile = TailscaleCli.CustomPathFilePath;
+        try
+        {
+            originalCustom = File.Exists(customFile) ? File.ReadAllText(customFile) : null;
+
+            // 服务 ImagePath 指向 tailscaled.exe 时，要换算成同目录的 tailscale.exe
+            var a = TailscaleCli.ToExePath(@"D:\Apps\Tailscale\tailscaled.exe");
+            Check("服务路径 tailscaled.exe → tailscale.exe",
+                string.Equals(a, @"D:\Apps\Tailscale\tailscale.exe", StringComparison.OrdinalIgnoreCase), a ?? "null");
+
+            var b = TailscaleCli.ToExePath("\"E:\\Tools\\Tailscale\\tailscaled.exe\" --state=C:\\ProgramData\\Tailscale");
+            Check("带引号与启动参数的服务路径可解析",
+                string.Equals(b, @"E:\Tools\Tailscale\tailscale.exe", StringComparison.OrdinalIgnoreCase), b ?? "null");
+
+            var c = TailscaleCli.ToExePath("\"F:\\Tailscale\\tailscale.exe\",0");
+            Check("卸载项 DisplayIcon 的图标索引可剥离",
+                string.Equals(c, @"F:\Tailscale\tailscale.exe", StringComparison.OrdinalIgnoreCase), c ?? "null");
+
+            var tempDir = Path.GetTempPath();
+            var d = TailscaleCli.ToExePath(tempDir.TrimEnd('\\'));
+            Check("安装目录（已存在）可拼出 tailscale.exe",
+                d != null && string.Equals(d, Path.Combine(tempDir.TrimEnd('\\'), "tailscale.exe"), StringComparison.OrdinalIgnoreCase),
+                d ?? "null");
+
+            Check("空值不产生候选", TailscaleCli.ToExePath(null) == null && TailscaleCli.ToExePath("   ") == null, "null");
+
+            // 手动指定路径：写入 → 读到 → 来源标记 → 清除 → 还原
+            var fakeDir = Path.Combine(tempDir, "tsrm-selftest");
+            Directory.CreateDirectory(fakeDir);
+            var fakeExe = Path.Combine(fakeDir, "tailscale.exe");
+            File.WriteAllText(fakeExe, "");
+
+            string error;
+            var saved = TailscaleCli.SetCustomExePath(fakeExe, out error);
+            Check("手动指定 tailscale.exe 可保存", saved, saved ? fakeExe : error);
+
+            var readBack = TailscaleCli.CustomExePath;
+            Check("保存后可读回同一路径",
+                string.Equals(readBack, fakeExe, StringComparison.OrdinalIgnoreCase), readBack ?? "null");
+            Check("来源标记为「手动指定」", TailscaleCli.ExeSource == "手动指定", TailscaleCli.ExeSource);
+
+            var badName = Path.Combine(fakeDir, "tailscaled.exe");
+            File.WriteAllText(badName, "");
+            string badError;
+            var rejected = !TailscaleCli.SetCustomExePath(badName, out badError);
+            Check("非 tailscale.exe 被拒绝", rejected, badError ?? "");
+
+            var cleared = TailscaleCli.SetCustomExePath(null, out error);
+            Check("可清除手动路径并回到自动查找",
+                cleared && TailscaleCli.CustomExePath == null, TailscaleCli.CustomExePath ?? "null");
+
+            try { File.Delete(fakeExe); File.Delete(badName); Directory.Delete(fakeDir, true); } catch { }
+        }
+        catch (Exception ex)
+        {
+            Line("");
+            Line("[异常] " + ex);
+            failed++;
+        }
+        finally
+        {
+            try
+            {
+                if (originalCustom != null)
+                {
+                    var dir = Path.GetDirectoryName(customFile);
+                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+                    File.WriteAllText(customFile, originalCustom);
+                }
+                else if (File.Exists(customFile))
+                {
+                    File.Delete(customFile);
+                }
+            }
+            catch
+            {
+                // 还原失败就算了
+            }
+            TailscaleCli.Invalidate();
+        }
+
+        // 9. 当前实际定位结果
+        Line("");
+        Line("-- 10. 当前 tailscale.exe 定位结果 --");
+        try
+        {
+            var exe = TailscaleCli.ExePath;
+            var source = TailscaleCli.ExeSource;
+            Check("来源标记总是有值", !string.IsNullOrEmpty(source), source ?? "null");
+            if (exe != null)
+            {
+                Check("定位到的 tailscale.exe 文件存在", File.Exists(exe), exe);
+                Check("来源属于已知渠道",
+                    source == "手动指定" || source == "注册表与服务安装信息" || source == "默认安装目录" || source == "PATH",
+                    source);
+            }
+            else
+            {
+                Check("未找到时来源标记为「未找到」", source == "未找到", source);
+            }
+
+            Check("注册表候选可枚举（不抛异常）", TailscaleCli.RegistryCandidates() != null,
+                "候选 " + TailscaleCli.RegistryCandidates().Count + " 条");
+        }
+        catch (Exception ex)
+        {
+            Line("");
+            Line("[异常] " + ex);
+            failed++;
+        }
+
         try
         {
             var dir = Path.GetDirectoryName(outputPath);

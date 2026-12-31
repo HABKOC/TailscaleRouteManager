@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Net.NetworkInformation;
 using System.Text.RegularExpressions;
@@ -22,8 +23,9 @@ public sealed class MainViewModel : ObservableObject
     public const string DocsUrl = "https://tailscale.com/kb/1019/subnets";
 
     private const string DefaultMissingMessage =
-        "本机没有找到 tailscale.exe（默认路径 C:\\Program Files\\Tailscale\\tailscale.exe，PATH 中也不可用）。"
-        + "子网路由广播、状态读取都需要 Tailscale 客户端，装好后点「重新检测」即可，不用重启本程序。";
+        "本机没有自动找到 tailscale.exe（已查默认安装目录、注册表/服务安装信息、PATH）。"
+        + "子网路由广播、状态读取都需要 Tailscale 客户端；若装在自定义目录，可点「手动指定 tailscale.exe」直接选文件，"
+        + "装好后点「重新检测」即可，不用重启本程序。";
 
     private readonly List<string> _logLines = new List<string>();
     private readonly DispatcherTimer _autoRefreshTimer;
@@ -57,6 +59,8 @@ public sealed class MainViewModel : ObservableObject
         OpenDocsCommand = new RelayCommand(() => OpenUrl(DocsUrl));
         OpenDownloadCommand = new RelayCommand(() => OpenUrl(DownloadUrl));
         RestartElevatedCommand = new RelayCommand(RestartElevated);
+        BrowseTailscaleExeCommand = new AsyncRelayCommand(() => BrowseTailscaleExeAsync());
+        ClearTailscalePathCommand = new AsyncRelayCommand(() => ClearTailscalePathAsync());
         OneKeyConfigureCommand = new AsyncRelayCommand(OneKeyConfigureAsync);
         OpenThemePopupCommand = new RelayCommand(() => IsThemePopupOpen = true);
         ApplyThemeCommand = new RelayCommand(p => ApplyTheme(p as string));
@@ -546,7 +550,7 @@ public sealed class MainViewModel : ObservableObject
     public async Task InitializeAsync()
     {
         Log("程序启动 · 权限：" + ElevationText + " · 会话：" + Environment.UserName);
-        Log("Tailscale CLI：" + (TailscaleCli.ExePath ?? "未找到"));
+        Log("Tailscale CLI：" + (TailscaleCli.ExePath ?? "未找到") + "（" + TailscaleCli.ExeSource + "）");
         Log("界面主题：" + ThemeSummaryText);
         await RefreshAllAsync();
         Log("提示：本程序只负责“广播”子网路由，是否放行由 Tailscale 后台的 Machines 页面批准。");
@@ -572,6 +576,88 @@ public sealed class MainViewModel : ObservableObject
 
     public string DownloadUrlText => DownloadUrl;
 
+    /// <summary>当前使用的 tailscale.exe 路径（未找到时提示）。</summary>
+    public string TailscaleExePathText => TailscaleCli.ExePath ?? "未找到 tailscale.exe";
+
+    /// <summary>该路径是怎么找到的：手动指定 / 注册表与服务安装信息 / 默认安装目录 / PATH。</summary>
+    public string TailscaleExeSourceText => "来源：" + (TailscaleCli.ExeSource ?? "未找到");
+
+    /// <summary>是否已手动指定过路径（决定「清除手动路径」是否可用）。</summary>
+    public bool HasCustomTailscalePath => !string.IsNullOrEmpty(TailscaleCli.CustomExePath);
+
+    public ICommand BrowseTailscaleExeCommand { get; }
+    public ICommand ClearTailscalePathCommand { get; }
+
+    private void NotifyTailscalePathChanged()
+    {
+        OnPropertyChanged(nameof(TailscaleExePathText));
+        OnPropertyChanged(nameof(TailscaleExeSourceText));
+        OnPropertyChanged(nameof(HasCustomTailscalePath));
+        OnPropertyChanged(nameof(AboutTailscaleText));
+    }
+
+    /// <summary>手动指定 tailscale.exe（自定义安装目录时用），保存后立即重新检测。</summary>
+    private async Task BrowseTailscaleExeAsync()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择 tailscale.exe",
+            Filter = "tailscale.exe|tailscale.exe|可执行文件 (*.exe)|*.exe",
+            CheckFileExists = true,
+        };
+
+        var current = TailscaleCli.ExePath;
+        if (!string.IsNullOrEmpty(current))
+        {
+            try { dialog.InitialDirectory = Path.GetDirectoryName(current); } catch { }
+        }
+
+        if (dialog.ShowDialog() != true) return;
+
+        string error;
+        if (!TailscaleCli.SetCustomExePath(dialog.FileName, out error))
+        {
+            Log("[安装] 手动指定路径失败：" + error);
+            MissingDialogMessage = "这个路径不能用：" + error;
+            return;
+        }
+
+        Log("[安装] 已手动指定 tailscale.exe：" + dialog.FileName);
+        TailscaleCli.Invalidate();
+        await RefreshAllAsync();
+        NotifyTailscalePathChanged();
+
+        if (!TailscaleMissing)
+        {
+            IsMissingDialogOpen = false;
+            MissingDialogMessage = DefaultMissingMessage;
+            StatusBarText = "已使用指定的 tailscale.exe";
+        }
+        else
+        {
+            MissingDialogMessage = "已指定 " + dialog.FileName + "，但仍读不到 Tailscale 状态；请确认这就是官方客户端，且服务已安装。";
+            StatusBarText = "指定路径后仍未就绪";
+        }
+    }
+
+    /// <summary>清除手动指定的路径，回到自动查找（注册表 / 默认目录 / PATH）。</summary>
+    private async Task ClearTailscalePathAsync()
+    {
+        string error;
+        if (!TailscaleCli.SetCustomExePath(null, out error))
+        {
+            Log("[安装] 清除手动路径失败：" + error);
+            StatusBarText = "清除失败：" + error;
+            return;
+        }
+
+        Log("[安装] 已清除手动指定的路径，回到自动查找。");
+        TailscaleCli.Invalidate();
+        await RefreshAllAsync();
+        NotifyTailscalePathChanged();
+        StatusBarText = TailscaleMissing ? "已清除手动路径（仍未自动找到）" : "已清除手动路径";
+    }
+
     /// <summary>仅供界面截图核对：把界面置为“未安装”状态（本机已装 Tailscale 时也能渲染出缺失态）。</summary>
     internal void ApplyMissingStateForPreview()
     {
@@ -596,14 +682,16 @@ public sealed class MainViewModel : ObservableObject
         {
             MissingDialogMessage = DefaultMissingMessage;
             IsMissingDialogOpen = false;
-            Log("[安装] 已检测到 Tailscale：" + TailscaleCli.ExePath);
+            Log("[安装] 已检测到 Tailscale：" + TailscaleCli.ExePath + "（" + TailscaleCli.ExeSource + "）");
         }
         else
         {
-            MissingDialogMessage = "仍然没有找到 tailscale.exe。请确认安装已完成，或稍等几秒再试；"
-                                   + "若装在非默认目录，可把安装目录加入 PATH 后重启本程序。";
+            MissingDialogMessage = "仍然没有自动找到 tailscale.exe。请确认安装已完成，或稍等几秒再试；"
+                                   + "装在自定义目录时，点「手动指定 tailscale.exe」直接选文件最省事。";
             Log("[安装] 仍未检测到 Tailscale");
         }
+
+        NotifyTailscalePathChanged();
     }
 
     #endregion
@@ -994,7 +1082,8 @@ public sealed class MainViewModel : ObservableObject
         }
         else
         {
-            AboutTailscaleText = exe + (VersionText == "-" ? "" : "（v" + VersionText + "）");
+            AboutTailscaleText = exe + (VersionText == "-" ? "" : "（v" + VersionText + "）")
+                                 + " · " + TailscaleCli.ExeSource;
         }
     }
 

@@ -16,8 +16,8 @@
     <AssemblyTitle>Tailscale 子网路由管理器</AssemblyTitle>
     <Product>Tailscale 子网路由管理器</Product>
     <Company>HABKOC</Company>
-    <Version>1.4.5</Version>
-    <FileVersion>1.4.5.0</FileVersion>
+    <Version>1.4.6</Version>
+    <FileVersion>1.4.6.0</FileVersion>
     <Deterministic>true</Deterministic>
   </PropertyGroup>
 

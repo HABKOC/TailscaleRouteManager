@@ -1,12 +1,12 @@
 # Tailscale 子网路由管理器
 
-Windows 桌面工具（**WPF / .NET Framework 4.8**，v1.4.5），用于**创建和管理本机 Tailscale 子网路由广播**，并**控制 Windows IP 转发的开关与状态**。
+Windows 桌面工具（**WPF / .NET Framework 4.8**，v1.4.6），用于**创建和管理本机 Tailscale 子网路由广播**，并**控制 Windows IP 转发的开关与状态**。
 界面与日志全部中文，支持**界面主题（浅色 / 深色 / 跟随系统整套配色）**、**强调色切换**、**Tailscale 未运行 / 未登录时一键「启动」或「登录」**、**与其他设备子网路由冲突提示**、**每 10 秒自动刷新状态**、**未安装 Tailscale 时弹窗引导下载**，右下角带「关于」。
 
 - 解决方案：`TailscaleRouteManager.sln`（可直接用 Visual Studio 2026 打开，目标框架 `net48`）
 - 可直接运行的成品：`publish\TailscaleRouteManager.exe`（另带一个 `TailscaleRouteManager.exe.config`，同目录一起拷走即可）
 - 程序图标：`app.ico`
-- 界面预览：`preview.png`（浅色主色调）、`preview-dark.png`（深色主色调）、`preview-system.png`（跟随系统 + 主题面板）、`preview-theme.png`（运行期切深色 + 橙色强调色）、`preview-stopped.png`（已停止 → 启动按钮）、`preview-login.png`（需登录 → 登录按钮 + 打开登录页）、`preview-reallogin.png`（真实“需要登录”状态）、`preview-missing.png`（未安装提示弹窗）、`preview-about.png`（关于弹窗）、`preview-detect.png` / `preview-detect-dark.png`（探测候选，默认未勾选）、`preview-remove.png` / `preview-remove-dark.png`（移除待批准路由后的待移除提示）、`preview-conflict.png` / `preview-conflict-dark.png`（与其他设备子网路由冲突提示，样本数据）
+- 界面预览：`preview.png`（浅色主色调）、`preview-dark.png`（深色主色调）、`preview-system.png`（跟随系统 + 主题面板）、`preview-theme.png`（运行期切深色 + 橙色强调色）、`preview-stopped.png`（已停止 → 启动按钮）、`preview-login.png`（需登录 → 登录按钮 + 打开登录页）、`preview-reallogin.png`（真实“需要登录”状态）、`preview-missing.png` / `preview-missing-dark.png`（未安装提示弹窗，含当前查找结果与「手动指定 tailscale.exe…」）、`preview-about.png`（关于弹窗）、`preview-detect.png` / `preview-detect-dark.png`（探测候选，默认未勾选）、`preview-remove.png` / `preview-remove-dark.png`（移除待批准路由后的待移除提示）、`preview-conflict.png` / `preview-conflict-dark.png`（与其他设备子网路由冲突提示，样本数据）
 
 > 运行前提：系统已装 .NET Framework 4.8（Windows 10 1903+/Windows 11 自带 4.8，无需另装）。
 
@@ -64,10 +64,25 @@ Windows 桌面工具（**WPF / .NET Framework 4.8**，v1.4.5），用于**创建
 - 点击面板外任意位置或按 `Esc` 关闭面板。
 
 ### 4. 未安装 Tailscale 的引导
-- 启动时检测不到 `tailscale.exe`（默认路径与 PATH 均无），自动弹出「未检测到 Tailscale」提示：说明缺什么、哪些功能依赖它，并给出官方下载页 `https://pkgs.tailscale.com/stable/`。
-- 弹窗按钮：**打开下载页**（默认浏览器打开）、**重新检测**（即时重扫，装好后无需重启程序）、**稍后再说**。
+- 启动时自动查找 `tailscale.exe`，按 **手动指定 → 注册表与服务安装信息 → 默认安装目录 → PATH** 的顺序依次尝试（见第 4.1 节）。全部落空才弹出「未检测到 Tailscale」提示：说明缺什么、哪些功能依赖它，给出**当前查找结果**（试过的路径与来源），并附官方下载页 `https://pkgs.tailscale.com/stable/`。
+- 弹窗按钮：**手动指定 tailscale.exe…**（选文件后记住路径并立即重检）、**清除手动路径**（有手动路径时才出现）、**打开下载页**（默认浏览器打开）、**重新检测**（即时重扫，装好后无需重启程序）、**稍后再说**。
 - 只在首次检测到“未安装”时弹一次，之后不会随自动刷新反复弹；状态卡片显示「未安装」红色圆点 + 「下载安装包」链接。
 - 未安装时仍可使用与 Tailscale 无关的功能：系统 IP 转发开关、各网卡接口转发、主题色、关于。
+
+### 4.1 装在自定义目录也能识别
+Tailscale 没装在 `C:\Program Files\Tailscale`、也没有加进 PATH 时，程序按下面的顺序找：
+
+| 顺序 | 来源 | 说明 |
+| --- | --- | --- |
+| 1 | **手动指定** | 在「未检测到 Tailscale」弹窗里点「手动指定 tailscale.exe…」选文件；路径存在 `%APPDATA%\TailscaleRouteManager\tailscale-path.txt`，下次启动直接用 |
+| 2 | **注册表与服务安装信息** | 服务 `HKLM\SYSTEM\CurrentControlSet\Services\Tailscale` 的 `ImagePath`（最可靠）；`App Paths\tailscale.exe`（HKLM / HKCU）；卸载项 `InstallLocation` / `DisplayIcon`（HKLM、WOW6432Node、HKCU） |
+| 3 | **默认安装目录** | `%ProgramFiles%\Tailscale`、`%ProgramFiles(x86)%\Tailscale`、`C:\Program Files\Tailscale` |
+| 4 | **PATH** | 逐项拼 `tailscale.exe` |
+
+- 注册表里的值会先做形态归一：去引号、剥 `DisplayIcon` 的 `,0` 图标索引、剥 `" --state=..."` 之类的启动参数、展开 `%ProgramFiles%` 之类环境变量；给的是目录就拼 `tailscale.exe`，给的是 `tailscaled.exe` 就取同目录的 `tailscale.exe`。
+- 托盘图标进程 `tailscale-ipn.exe` 与状态目录 `C:\ProgramData\Tailscale` 都跟着这个 exe 推导，自定义路径下同样有效；服务名固定是 `Tailscale`，与安装位置无关。
+- 找到的路径与来源会写进运行日志（`Tailscale CLI：...（来源）`）和「关于」弹窗，便于确认到底用的是哪一个 exe。
+- 手动路径只在文件确实存在时生效；文件被卸载/移动后自动退回自动查找，不会卡在失效路径上。
 
 ### 5. 未运行 / 未登录：一键「启动」或「登录」
 Tailscale 装好了但没跑起来或没登录时，顶部会按状态出现一个动作按钮（正常情况下不显示）：
@@ -170,7 +185,7 @@ Visual Studio 2026 直接打开 `TailscaleRouteManager.sln` 即可，目标框�
 
 ### 诊断参数
 ```powershell
-# 无界面自检（权限、界面主题与持久化、Tailscale 定位与解析、IPEnableRouter 三态、网卡、CIDR 校验）
+# 无界面自检（权限、界面主题与持久化、Tailscale 定位与解析、IPEnableRouter 三态、网卡、CIDR 校验、探测候选、待移除标记、自定义安装目录识别）
 TailscaleRouteManager.exe --selftest test.log
 
 # 把主界面渲染成 PNG

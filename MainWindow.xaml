@@ -708,6 +708,26 @@
                     <TextBlock Text="{Binding MissingDialogMessage}" TextWrapping="Wrap" FontSize="12.5"
                                Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,14,0,0" LineHeight="21" />
 
+                    <Border Background="{DynamicResource RowBrush}" CornerRadius="8" Padding="12,10" Margin="0,12,0,0"
+                            BorderBrush="{DynamicResource RowBorderBrush}" BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="当前查找结果" Style="{StaticResource HintText}" />
+                            <TextBlock Text="{Binding TailscaleExePathText}" FontFamily="Cascadia Mono, Consolas"
+                                       FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <TextBlock Text="{Binding TailscaleExeSourceText}" Style="{StaticResource HintText}"
+                                       Margin="0,3,0,0" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Content="手动指定 tailscale.exe…" Style="{StaticResource LinkButton}"
+                                        Command="{Binding BrowseTailscaleExeCommand}"
+                                        ToolTip="Tailscale 装在自定义目录、又没加进 PATH 时，直接选中那个 tailscale.exe，路径会记住" />
+                                <Button Content="清除手动路径" Style="{StaticResource LinkButton}" Margin="14,0,0,0"
+                                        Command="{Binding ClearTailscalePathCommand}"
+                                        Visibility="{Binding HasCustomTailscalePath, Converter={StaticResource BoolToVis}}" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+
                     <Border Background="{DynamicResource RowBrush}" CornerRadius="8" Padding="12,10" Margin="0,14,0,0"
                             BorderBrush="{DynamicResource RowBorderBrush}" BorderThickness="1">
                         <StackPanel>
