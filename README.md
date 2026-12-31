@@ -1,6 +1,6 @@
 # Tailscale 子网路由管理器
 
-Windows 桌面工具（**WPF / .NET Framework 4.8**，v1.4.6），用于**创建和管理本机 Tailscale 子网路由广播**，并**控制 Windows IP 转发的开关与状态**。
+Windows 桌面工具（**WPF / .NET Framework 4.8**，v1.4.7），用于**创建和管理本机 Tailscale 子网路由广播**，并**控制 Windows IP 转发的开关与状态**。
 界面与日志全部中文，支持**界面主题（浅色 / 深色 / 跟随系统整套配色）**、**强调色切换**、**Tailscale 未运行 / 未登录时一键「启动」或「登录」**、**与其他设备子网路由冲突提示**、**每 10 秒自动刷新状态**、**未安装 Tailscale 时弹窗引导下载**，右下角带「关于」。
 
 - 解决方案：`TailscaleRouteManager.sln`（可直接用 Visual Studio 2026 打开，目标框架 `net48`）
